@@ -31,7 +31,11 @@ export default class YouTubeEndpoint {
   name = "YouTube channel endpoint";
 
   constructor(options = {}) {
-    this.options = { ...defaults, ...options };
+    this.options = {
+      ...defaults,
+      ...options,
+      limits: { ...defaults.limits, ...options.limits },
+    };
     this.mountPath = this.options.mountPath;
   }
 
