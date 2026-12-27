@@ -10,7 +10,7 @@ This is an Indiekit plugin that adds a YouTube channel endpoint. It displays lat
 
 This is an ESM module with no build step. Install dependencies with `npm install`.
 
-No test suite is configured. Testing requires a running Indiekit instance with valid YouTube API credentials.
+Run the tests with `npm test`. They use a stand-in for the YouTube API, so no key is needed.
 
 ## Architecture
 
@@ -23,12 +23,16 @@ No test suite is configured. Testing requires a running Indiekit instance with v
 
 **YouTube API Client** (`lib/youtube-client.js`):
 - Handles all YouTube Data API v3 interactions
-- Implements in-memory caching with configurable TTL
-- Uses uploads playlist method for quota efficiency (2 units) instead of search (100 units)
-- Channel info cached for 24 hours; videos cached per `cacheTtl` option
-- Two live status methods: `getLiveStatus()` (expensive, 100 units) and `getLiveStatusEfficient()` (cheap, 2 units)
+- Every answer is cached by address, in a module-level map shared by all clients, as each request makes its own client. The map holds promises, so simultaneous requests share one answer. Failures are not kept.
+- Each caller says how old an answer may be: channel info 24 hours, list of videos `cacheTtl`, details of videos `cacheTtl` or `liveCacheTtl`, search 15 minutes
+- Always asks for 50 videos and slices, so `?limit=` cannot be used to spend quota
+- Errors are thrown with YouTube's status. Never turn them into an empty list: a site build would publish an empty page
+- Two live status methods: `getLiveStatus()` (searches) and `getLiveStatusEfficient()` (reads the latest videos)
 - Channel resolution: accepts either `channelId` (UC...) or `channelHandle` (@username)
   - `channelHandle` is resolved via `forHandle` API parameter (removes @ prefix automatically)
+
+**Channels** (`lib/channels.js`):
+- `getChannels()` reads either configuration mode, `askChannels()` asks all channels and reports those that failed. It throws only if all failed
 
 **Controllers** (`lib/controllers/`):
 - `dashboard.js` - Admin page rendering, multi-channel display, cache refresh via POST
@@ -76,11 +80,10 @@ No test suite is configured. Testing requires a running Indiekit instance with v
 
 ## API Quota Considerations
 
-YouTube Data API has a 10,000 units/day default quota:
-- `channels.list`, `playlistItems.list`, `videos.list`: 1 unit each
-- `search.list`: 100 units (used only for full live status check with `?full=true`)
+- `channels.list`, `playlistItems.list`, `videos.list`: 1 unit each, of 10,000 a day
+- `search.list`: a separate allowance of 100 requests a day (only used by `?full=true`)
 
-The plugin uses the playlist method by default for quota efficiency. With default caching (5 min), single channel uses ~600 units/day. Multi-channel multiplies by number of channels.
+With default caching one channel takes at most about 1,750 units a day: 1,440 for video details each minute, 288 for the playlist every 5 minutes, and channel info.
 
 ## Routes
 
@@ -92,7 +95,3 @@ The plugin uses the playlist method by default for quota efficiency. With defaul
 - `GET /youtube/api/videos?limit=N` - Latest videos
 - `GET /youtube/api/channel` - Channel info
 - `GET /youtube/api/live?full=true` - Live status (efficient by default, add `?full=true` for search API)
-
-## Workspace Context
-
-This plugin is part of the Indiekit development workspace at `/home/rick/code/indiekit-dev/`. See the workspace CLAUDE.md for the full repository map. It is deployed via `indiekit-cloudron/` and listed in its `indiekit.config.js` plugins array.
